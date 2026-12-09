@@ -4,11 +4,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
+import com.proyectohoussay.odonto.clinicalhistory.HistoriaClinica;
 import com.proyectohoussay.odonto.clinicalhistory.HistoriaClinicaRepository;
 import com.proyectohoussay.odonto.repository.TurnoRepository;
 import com.proyectohoussay.odonto.odontogram.OdontogramaRepository;
 import com.proyectohoussay.odonto.repository.UsuarioRepository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
@@ -56,9 +58,23 @@ public class PacienteService {
         }
 
         try {
-            return pacienteRepository.saveAndFlush(paciente);
+            Paciente guardado = pacienteRepository.saveAndFlush(paciente);
+            asegurarHistoriaClinicaInicial(guardado);
+            return guardado;
         } catch (DataIntegrityViolationException exception) {
             throw new PacienteDuplicadoException(DUPLICATE_DNI_MESSAGE);
+        }
+    }
+
+    private void asegurarHistoriaClinicaInicial(Paciente paciente) {
+        if (historiaClinicaRepository != null && paciente != null && paciente.getId() != null) {
+            if (!historiaClinicaRepository.existsByPacienteId(paciente.getId())) {
+                historiaClinicaRepository.save(new HistoriaClinica(
+                        LocalDate.now(),
+                        paciente.getId(),
+                        "Apertura inicial automática al registrar paciente."
+                ));
+            }
         }
     }
 

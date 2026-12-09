@@ -1,9 +1,12 @@
 package com.proyectohoussay.odonto.patient;
 
 import com.proyectohoussay.odonto.auth.UserRole;
+import com.proyectohoussay.odonto.clinicalhistory.HistoriaClinica;
+import com.proyectohoussay.odonto.clinicalhistory.HistoriaClinicaRepository;
 import com.proyectohoussay.odonto.model.Usuario;
 import com.proyectohoussay.odonto.repository.UsuarioRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.jpa.JpaObjectRetrievalFailureException;
@@ -18,10 +21,18 @@ import java.util.Optional;
 public class PacienteCuentaService {
     private final UsuarioRepository usuarios;
     private final PacienteRepository pacientes;
+    private final HistoriaClinicaRepository historiaClinicaRepository;
 
     public PacienteCuentaService(UsuarioRepository usuarios, PacienteRepository pacientes) {
+        this(usuarios, pacientes, null);
+    }
+
+    @Autowired
+    public PacienteCuentaService(UsuarioRepository usuarios, PacienteRepository pacientes,
+                                 @Autowired(required = false) HistoriaClinicaRepository historiaClinicaRepository) {
         this.usuarios = usuarios;
         this.pacientes = pacientes;
+        this.historiaClinicaRepository = historiaClinicaRepository;
     }
 
     @Transactional
@@ -33,6 +44,18 @@ public class PacienteCuentaService {
         }
         if (paciente == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Completá tu ficha de paciente");
         return PacienteResponse.de(paciente);
+    }
+
+    private void asegurarHistoriaClinicaInicial(Paciente paciente) {
+        if (historiaClinicaRepository != null && paciente != null && paciente.getId() != null) {
+            if (!historiaClinicaRepository.existsByPacienteId(paciente.getId())) {
+                historiaClinicaRepository.save(new HistoriaClinica(
+                        LocalDate.now(),
+                        paciente.getId(),
+                        "Apertura inicial automática al registrar paciente."
+                ));
+            }
+        }
     }
 
     @Transactional
@@ -57,9 +80,11 @@ public class PacienteCuentaService {
                 }
                 cuenta.setPaciente(existente);
                 usuarios.saveAndFlush(cuenta);
+                asegurarHistoriaClinicaInicial(existente);
                 return PacienteResponse.de(existente);
             }
             if (vinculadoOpt != null && vinculadoOpt.isPresent() && vinculadoOpt.get().getId().equals(cuenta.getId())) {
+                asegurarHistoriaClinicaInicial(existente);
                 return PacienteResponse.de(existente);
             }
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -80,6 +105,7 @@ public class PacienteCuentaService {
             pacientes.saveAndFlush(paciente);
             cuenta.setPaciente(paciente);
             usuarios.saveAndFlush(cuenta);
+            asegurarHistoriaClinicaInicial(paciente);
             return PacienteResponse.de(paciente);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "La ficha o su vínculo ya existen");

@@ -55,13 +55,24 @@ public class HistoriaClinicaService {
         return HistoriaClinicaResponse.de(obtenerPorId(id));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public HistoriaClinica obtenerPorPacienteId(Long pacienteId) {
         return historiaClinicaRepository.findByPacienteId(pacienteId)
-                .orElseThrow(() -> new IllegalArgumentException("Historia clínica para el paciente ID " + pacienteId + " no encontrada."));
+                .orElseGet(() -> {
+                    HistoriaClinica creada = historiaClinicaRepository.save(new HistoriaClinica(
+                            LocalDate.now(),
+                            pacienteId,
+                            "Apertura inicial automática al registrar paciente."
+                    ));
+                    return creada != null ? creada : new HistoriaClinica(
+                            LocalDate.now(),
+                            pacienteId,
+                            "Apertura inicial automática al registrar paciente."
+                    );
+                });
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public HistoriaClinicaResponse obtenerDetallePorPacienteId(Long pacienteId) {
         return HistoriaClinicaResponse.de(obtenerPorPacienteId(pacienteId));
     }

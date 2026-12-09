@@ -160,7 +160,9 @@ class PatientSelfCareIntegrationTest {
     }
 
     private void historyWithTreatment(Long patientId, String description, LocalDate date) {
-        HistoriaClinica history = new HistoriaClinica(date, patientId, null);
+        HistoriaClinica history = historias.findByPacienteId(patientId)
+                .orElseGet(() -> new HistoriaClinica(date, patientId, null));
+        history.setFechaApertura(date);
         Diagnostico diagnosis = new Diagnostico(date, "Evaluación");
         history.agregarDiagnostico(diagnosis);
         diagnosis.agregarTratamiento(new Tratamiento(description, date, EstadoTratamiento.PENDIENTE));

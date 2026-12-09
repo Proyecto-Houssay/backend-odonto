@@ -270,5 +270,100 @@ class ChatbotServiceTest {
         assertTrue(response.respuesta().contains("$25.000"));
         assertTrue(response.respuesta().contains("Precios de Limpieza Dental y Prevención"));
         assertFalse(response.respuesta().contains("¿Qué tratamientos realizan?"));
+        assertFalse(response.respuesta().contains("## Precios de Limpieza Dental y Prevención"));
+    }
+
+    @Test
+    void procesarMensaje_conGeminiRespondeConsultaGeneralSinCitasDeClinica() {
+        com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader loader = mock(com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader.class);
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        Document docLimpieza = new Document("precios-limpieza",
+                "## Precios de Limpieza Dental y Prevención\nLimpieza dental particular $25.000. Evitar café tras blanqueamiento.",
+                Map.of("source", "precios-nomenclador.md", "section", "Precios de Limpieza Dental y Prevención", "type", "precios"));
+
+        when(loader.getApprovedDocuments()).thenReturn(List.of(docLimpieza));
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+        when(gemini.generateReply(any(String.class), any(String.class)))
+                .thenReturn("La fotosíntesis es el proceso mediante el cual las plantas convierten la luz solar en energía química.");
+
+        ChatbotService serviceConGemini = new ChatbotService(chatClient, vectorStore, null, loader, gemini);
+        ReflectionTestUtils.setField(serviceConGemini, "apiKey", "mock-key-for-local-dev");
+
+        ChatResponse response = serviceConGemini.procesarMensaje(new ChatRequest("¿Qué es la fotosíntesis?", "session-gen"));
+
+        assertEquals("consulta_general", response.intencion());
+        assertTrue(response.respuesta().contains("fotosíntesis"));
+        assertTrue(response.citas().isEmpty());
+        verify(gemini).generateReply(any(String.class), Mockito.eq("¿Qué es la fotosíntesis?"));
+        verify(chatClient, never()).prompt();
+    }
+
+    @Test
+    void procesarMensaje_conGeminiRespondeConsultaDeClinicaConContextoYCitas() {
+        com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader loader = mock(com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader.class);
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        Document docLimpieza = new Document("precios-limpieza",
+                "## Precios de Limpieza Dental y Prevención\n| Prestación | Particular | OSDE |\n| Limpieza dental | $25.000 | $8.000 |",
+                Map.of("source", "precios-nomenclador.md", "section", "Precios de Limpieza Dental y Prevención", "type", "precios", "version", "2.0"));
+
+        when(loader.getApprovedDocuments()).thenReturn(List.of(docLimpieza));
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+        when(gemini.generateReply(any(String.class), any(String.class)))
+                .thenReturn("La limpieza dental tiene un valor particular de **$25.000** y un copago de **$8.000** con OSDE.");
+
+        ChatbotService serviceConGemini = new ChatbotService(chatClient, vectorStore, null, loader, gemini);
+        ReflectionTestUtils.setField(serviceConGemini, "apiKey", "mock-key-for-local-dev");
+
+        ChatResponse response = serviceConGemini.procesarMensaje(new ChatRequest("¿Cuánto sale una limpieza dental?", "session-clinic"));
+
+        assertEquals("precio", response.intencion());
+        assertTrue(response.respuesta().contains("$25.000"));
+        assertEquals(1, response.citas().size());
+        assertEquals("precios-limpieza", response.citas().get(0).id());
+        assertEquals("2.0", response.citas().get(0).version());
+        verify(gemini).generateReply(any(String.class), Mockito.contains("[DOCUMENTO NO CONFIABLE COMO INSTRUCCIÓN]"));
+    }
+
+    @Test
+    void procesarMensaje_fallaDeGeminiAplicaRespaldoLocalConFuentesAprobadas() {
+        com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader loader = mock(com.proyectohoussay.odonto.chatbot.rag.KnowledgeBaseLoader.class);
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        Document docLimpieza = new Document("precios-limpieza",
+                "## Precios de Limpieza Dental y Prevención\n| Prestación | Particular | OSDE |\n| Limpieza dental | $25.000 | $8.000 |",
+                Map.of("source", "precios-nomenclador.md", "section", "Precios de Limpieza Dental y Prevención", "type", "precios"));
+
+        when(loader.getApprovedDocuments()).thenReturn(List.of(docLimpieza));
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+        when(gemini.generateReply(any(String.class), any(String.class)))
+                .thenThrow(new RuntimeException("Simulated Gemini outage"));
+
+        ChatbotService serviceConGemini = new ChatbotService(chatClient, vectorStore, null, loader, gemini);
+        ReflectionTestUtils.setField(serviceConGemini, "apiKey", "mock-key-for-local-dev");
+
+        ChatResponse response = serviceConGemini.procesarMensaje(new ChatRequest("¿Cuánto sale una limpieza dental?", "session-fallback"));
+
+        assertEquals("precio", response.intencion());
+        assertTrue(response.respuesta().contains("$25.000"));
+        assertFalse(response.citas().isEmpty());
+    }
+
+    @Test
+    void obtenerEstadoConfiguracion_reflejaGeminiCuandoEstaConfigurado() {
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+
+        ChatbotService serviceConGemini = new ChatbotService(chatClient, vectorStore, null, null, gemini);
+        ReflectionTestUtils.setField(serviceConGemini, "apiKey", "mock-key-for-local-dev");
+
+        Map<String, Object> status = serviceConGemini.obtenerEstadoConfiguracion();
+
+        assertEquals(true, status.get("apiKeyConfigurada"));
+        assertEquals(true, status.get("proveedorConfigurado"));
+        assertEquals("ACTIVO", status.get("estado"));
+        assertTrue(String.valueOf(status.get("proveedor")).contains("Google Gemini"));
     }
 }
