@@ -16,7 +16,7 @@ import java.time.Instant;
 @Service
 public class JwtTokenService {
 
-    public static final Duration TOKEN_TTL = Duration.ofMinutes(15);
+    public static final Duration TOKEN_TTL = Duration.ofHours(24);
 
     private final JwtEncoder jwtEncoder;
     private final Clock clock;
@@ -46,6 +46,6 @@ public class JwtTokenService {
                 .build();
         String token = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).type("JWT").build(), claims)).getTokenValue();
-        return new AuthResponse(token, "Bearer", TOKEN_TTL.toSeconds());
+        return new AuthResponse(token, "Bearer", TOKEN_TTL.toSeconds(), role.name());
     }
 }
