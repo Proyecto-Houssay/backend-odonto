@@ -15,6 +15,9 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -365,5 +368,56 @@ class ChatbotServiceTest {
         assertEquals(true, status.get("proveedorConfigurado"));
         assertEquals("ACTIVO", status.get("estado"));
         assertTrue(String.valueOf(status.get("proveedor")).contains("Google Gemini"));
+    }
+
+    @Test
+    void procesarMensaje_usaElContextoDeLaMismaSesionSinCruzarUsuarios() {
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+        when(gemini.generateReply(any(String.class), any(String.class))).thenReturn("respuesta");
+        ChatbotService service = new ChatbotService(chatClient, vectorStore, null, null, gemini);
+
+        try {
+            SecurityContextHolder.getContext().setAuthentication(jwtAuthentication(10L));
+            service.procesarMensaje(new ChatRequest("Necesito OSDE", "sesion-1"));
+            service.procesarMensaje(new ChatRequest("¿Qué cobertura mencioné?", "sesion-1"));
+            verify(gemini, Mockito.times(2)).generateReply(any(String.class), Mockito.contains("Necesito OSDE"));
+
+            SecurityContextHolder.getContext().setAuthentication(jwtAuthentication(11L));
+            service.procesarMensaje(new ChatRequest("¿Qué cobertura mencioné?", "sesion-1"));
+            Mockito.verify(gemini, Mockito.times(2))
+                    .generateReply(any(String.class), Mockito.contains("Necesito OSDE"));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void procesarMensaje_registraUnFalloGeminiSinExponerElMensajeCrudo() {
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.getModel()).thenReturn("gemini-3-flash-preview");
+        when(gemini.generateReply(any(String.class), any(String.class)))
+                .thenThrow(new RuntimeException("secret-provider-payload"));
+        ChatbotService service = new ChatbotService(chatClient, vectorStore, null, null, gemini);
+        ReflectionTestUtils.setField(service, "apiKey", "mock-key-for-local-dev");
+
+        service.procesarMensaje(new ChatRequest("¿Qué es la fotosíntesis?", "session-failure"));
+
+        Map<String, Object> status = service.obtenerEstadoConfiguracion();
+        assertEquals("PROVIDER_ERROR", status.get("geminiUltimoFalloCategoria"));
+        assertEquals("gemini-3-flash-preview", status.get("geminiUltimoFalloModelo"));
+        assertFalse(status.toString().contains("secret-provider-payload"));
+    }
+
+    private static JwtAuthenticationToken jwtAuthentication(Long userId) {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .subject("user-" + userId)
+                .claim("userId", userId.toString())
+                .claim("role", "PACIENTE")
+                .build();
+        return new JwtAuthenticationToken(jwt);
     }
 }

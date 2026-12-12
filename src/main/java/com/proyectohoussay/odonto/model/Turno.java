@@ -25,6 +25,12 @@ public class Turno {
     private String motivo;
     private String estado = "PENDIENTE";
 
+    @Column(name = "recordatorio_24h_enviado", nullable = false)
+    private boolean recordatorio24hEnviado = false;
+
+    @Column(name = "recordatorio_5h_enviado", nullable = false)
+    private boolean recordatorio5hEnviado = false;
+
     @NotNull(message = "El paciente es obligatorio.")
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "paciente_id", nullable = false)
@@ -102,5 +108,21 @@ public class Turno {
 
     public void setOdontologo(Odontologo odontologo) {
         this.odontologo = odontologo;
+    }
+
+    public boolean isRecordatorio24hEnviado() {
+        return recordatorio24hEnviado;
+    }
+
+    public void setRecordatorio24hEnviado(boolean recordatorio24hEnviado) {
+        this.recordatorio24hEnviado = recordatorio24hEnviado;
+    }
+
+    public boolean isRecordatorio5hEnviado() {
+        return recordatorio5hEnviado;
+    }
+
+    public void setRecordatorio5hEnviado(boolean recordatorio5hEnviado) {
+        this.recordatorio5hEnviado = recordatorio5hEnviado;
     }
 }

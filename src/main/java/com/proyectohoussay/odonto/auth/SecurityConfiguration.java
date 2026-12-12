@@ -82,6 +82,7 @@ public class SecurityConfiguration {
                                 "/api/health"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/chatbot/config", "/api/chatbot/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/obras-sociales").authenticated()
                         .requestMatchers("/api/auth/change-password", "/api/auth/me").authenticated()
                         .requestMatchers("/api/mi-cuenta", "/api/mi-cuenta/**").authenticated()
                         .requestMatchers("/api/chatbot/knowledge", "/api/chatbot/knowledge/**")

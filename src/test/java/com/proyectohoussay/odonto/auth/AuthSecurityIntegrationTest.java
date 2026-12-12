@@ -7,6 +7,8 @@ import com.proyectohoussay.odonto.chatbot.dto.ChatRequest;
 import com.proyectohoussay.odonto.chatbot.dto.ChatResponse;
 import com.proyectohoussay.odonto.chatbot.rag.KnowledgeAdminService;
 import com.proyectohoussay.odonto.model.Usuario;
+import com.proyectohoussay.odonto.patient.ObraSocial;
+import com.proyectohoussay.odonto.patient.ObraSocialRepository;
 import com.proyectohoussay.odonto.repository.UsuarioRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,9 @@ class AuthSecurityIntegrationTest {
 
     @Autowired
     private UsuarioRepository usuarioRepository;
+
+    @Autowired
+    private ObraSocialRepository obraSocialRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -340,6 +345,24 @@ class AuthSecurityIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(knowledgeRequest))
                 .andExpect(status().isNoContent());
         verify(knowledgeAdminService).ingest(any());
+    }
+
+    @Test
+    void activeObraSocialCatalogRequiresAuthenticationAndIsAvailableToAllRoles() throws Exception {
+        obraSocialRepository.deleteAll();
+        obraSocialRepository.save(new ObraSocial("OSDE", "OSDE", "OSDE", true));
+        obraSocialRepository.save(new ObraSocial("Inactiva", "INA", "INA", false));
+
+        mockMvc.perform(get("/api/obras-sociales"))
+                .andExpect(status().isUnauthorized());
+
+        for (String username : new String[]{"admin", "dentist", "reception", "patient"}) {
+            mockMvc.perform(get("/api/obras-sociales")
+                            .header("Authorization", bearer(loginAndGetToken(username))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].nombre").value("OSDE"))
+                    .andExpect(jsonPath("$[1]").doesNotExist());
+        }
     }
 
     @Test

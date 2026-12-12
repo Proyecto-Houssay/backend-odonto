@@ -39,15 +39,23 @@ public class SmtpAccountEmailService implements AccountEmailService {
 
     @Override
     public boolean sendRegistrationConfirmation(String recipient, String displayName) {
-        return send(recipient, "Tu cuenta de Novadent fue creada",
-                "Hola " + displayName + ",\n\nTu cuenta del sistema académico Novadent fue creada correctamente. Ya podés ingresar con tu usuario y contraseña.\n\nSi no solicitaste esta cuenta, avisá al administrador del proyecto.");
+        return send(recipient, "Bienvenido/a a NovaDent · Tu cuenta fue creada",
+                "Hola " + displayName + ",\n\n"
+                        + "Tu cuenta en NovaDent · Consultorio Odontológico fue creada correctamente. "
+                        + "Ya podés ingresar con tu usuario y contraseña para gestionar tus turnos y consultas.\n\n"
+                        + "Si tenés alguna consulta o no solicitaste esta cuenta, escribinos a " + senderAddress + ".\n\n"
+                        + "Equipo de NovaDent");
     }
 
     @Override
     public boolean sendPasswordReset(String recipient, String displayName, String resetUrl) {
-        return send(recipient, "Restablecer contraseña de Novadent",
-                "Hola " + displayName + ",\n\nRecibimos una solicitud para restablecer la contraseña de tu cuenta. Abrí este enlace dentro de los próximos 30 minutos y elegí una nueva contraseña:\n\n"
-                        + resetUrl + "\n\nSi no solicitaste este cambio, ignorá este mensaje. Tu contraseña no cambiará.");
+        return send(recipient, "NovaDent · Restablecer contraseña",
+                "Hola " + displayName + ",\n\n"
+                        + "Recibimos una solicitud para restablecer la contraseña de tu cuenta en NovaDent. "
+                        + "Abrí este enlace dentro de los próximos 30 minutos y elegí una nueva contraseña:\n\n"
+                        + resetUrl + "\n\n"
+                        + "Si no solicitaste este cambio, ignorá este mensaje o escribinos a " + senderAddress + ".\n\n"
+                        + "Equipo de NovaDent");
     }
 
     private boolean send(String recipient, String subject, String body) {
@@ -57,6 +65,7 @@ public class SmtpAccountEmailService implements AccountEmailService {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(senderAddress);
+            message.setReplyTo(senderAddress);
             message.setTo(recipient);
             message.setSubject(subject);
             message.setText(body);
