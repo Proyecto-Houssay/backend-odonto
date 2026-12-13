@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.Map;
 
 @RestController
 @SecurityRequirement(name = "bearerAuth")
@@ -24,8 +25,10 @@ public class PacienteCuentaController {
     public PacienteCuentaController(PacienteCuentaService service) { this.service = service; }
 
     @GetMapping("/api/portal-paciente/perfil")
-    public PacienteResponse propio(@AuthenticationPrincipal Jwt jwt) {
-        return service.propio(userId(jwt));
+    public ResponseEntity<?> propio(@AuthenticationPrincipal Jwt jwt) {
+        return service.propio(userId(jwt))
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("code", "PATIENT_PROFILE_MISSING")));
     }
 
     @PostMapping("/api/portal-paciente/perfil")

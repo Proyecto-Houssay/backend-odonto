@@ -144,7 +144,7 @@ class PatientPortalIntegrationTest {
     }
 
     @Test
-    void autoLinksExistingUnlinkedPatientByEmailOrDniAndRejectsDniLinkedToAnotherUser() throws Exception {
+    void emailAloneNeverGrantsProfileOrContactAccess() throws Exception {
         Paciente byEmail = new Paciente();
         byEmail.setNombre("Sofia");
         byEmail.setApellido("Gomez");
@@ -155,10 +155,19 @@ class PatientPortalIntegrationTest {
 
         String emailUserToken = bearer("autolink-email", "PACIENTE");
         mvc.perform(get("/api/portal-paciente/perfil").header("Authorization", emailUserToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(byEmail.getId()))
-                .andExpect(jsonPath("$.dni").value("38999111"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PATIENT_PROFILE_MISSING"))
+                .andExpect(jsonPath("$.dni").doesNotExist());
+        mvc.perform(put("/api/portal-paciente/perfil").header("Authorization", emailUserToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"telefono\":\"1144445555\"}"))
+                .andExpect(status().isConflict());
+        assertThat(byEmail.getTelefono()).isNull();
+        assertThat(users.existsByPacienteId(byEmail.getId())).isFalse();
+    }
 
+    @Test
+    void matchingDniAndBirthDateCannotClaimOrChangeUnlinkedProfile() throws Exception {
         Paciente byDni = new Paciente();
         byDni.setNombre("Lucas");
         byDni.setApellido("Paz");
@@ -171,10 +180,13 @@ class PatientPortalIntegrationTest {
         mvc.perform(post("/api/portal-paciente/perfil").header("Authorization", dniUserToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"dni\":\"38999222\",\"telefono\":\"1144445555\",\"fechaNacimiento\":\"1995-06-20\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(byDni.getId()))
-                .andExpect(jsonPath("$.dni").value("38999222"));
-
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.dni").doesNotExist());
+        assertThat(byDni.getTelefono()).isNull();
+        assertThat(users.existsByPacienteId(byDni.getId())).isFalse();
+        mvc.perform(get("/api/portal-paciente/perfil").header("Authorization", dniUserToken))
+                .andExpect(status().isNotFound());
         String otherUserToken = bearer("autolink-conflict", "PACIENTE");
         mvc.perform(post("/api/portal-paciente/perfil").header("Authorization", otherUserToken)
                         .contentType(MediaType.APPLICATION_JSON)
