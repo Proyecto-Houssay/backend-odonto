@@ -45,6 +45,9 @@ public class KnowledgeBaseLoader {
     @Value("${app.chatbot.knowledge-version:1}")
     private String defaultVersion;
 
+    @Value("${app.chatbot.approved-bundled-sources:}")
+    private String approvedSources;
+
     public KnowledgeBaseLoader(VectorStore vectorStore) {
         this.vectorStore = vectorStore;
     }
@@ -64,6 +67,9 @@ public class KnowledgeBaseLoader {
 
             for (Resource resource : resources) {
                 String filename = resource.getFilename();
+                if (!isApprovedBundledSource(filename, approvedSources) || "protocolos-urgencia.md".equals(filename)) {
+                    continue;
+                }
                 String content = resource.getContentAsString(StandardCharsets.UTF_8);
                 List<Document> chunks = splitIntoChunks(content, filename, defaultVersion);
                 allDocuments.addAll(chunks);
@@ -90,6 +96,7 @@ public class KnowledgeBaseLoader {
                 }
             }
 
+            allDocuments.removeIf(doc -> !isSafeForChat(doc));
             approvedDocuments.clear();
             approvedDocuments.addAll(allDocuments);
             log.info("Total de secciones aprobadas disponibles en memoria: {}", approvedDocuments.size());
@@ -152,6 +159,14 @@ public class KnowledgeBaseLoader {
                 .map(String::trim)
                 .filter(source -> !source.isBlank())
                 .anyMatch(filename::equals);
+    }
+
+    private static final java.util.regex.Pattern DOSAGE = java.util.regex.Pattern.compile(
+            "(?iu)\\d+\\s*(?:mg|mcg|g|ml)\\b|ibuprofeno|paracetamol|amoxicilina");
+
+    public static boolean isSafeForChat(Document doc) {
+        return !"protocolos-urgencia.md".equals(doc.getMetadata().get("source"))
+                && doc.getText() != null && !DOSAGE.matcher(doc.getText()).find();
     }
 
     public List<Document> getApprovedDocuments() {

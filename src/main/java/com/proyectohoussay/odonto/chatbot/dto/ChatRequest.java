@@ -13,5 +13,10 @@ public record ChatRequest(
     String mensaje,
 
     @Size(max = 100, message = "El identificador de sesión no puede superar los 100 caracteres")
-    String sessionId
-) {}
+    String sessionId,
+    boolean soloLocal
+) {
+    public ChatRequest(String mensaje, String sessionId) {
+        this(mensaje, sessionId, false);
+    }
+}

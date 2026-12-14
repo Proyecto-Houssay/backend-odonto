@@ -39,6 +39,12 @@ class ChatbotControllerTest {
     private KnowledgeAdminService knowledgeAdminService;
 
     @Test
+    void illustrationsAcceptOnlyNamedTopicsAndFallBackWhenDisabled() throws Exception {
+        mockMvc.perform(post("/api/chatbot/ilustraciones/no-admitido")).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/chatbot/ilustraciones/cepillado")).andExpect(status().isNoContent());
+    }
+
+    @Test
     void ask_conMensajeValido_retorna200YRespuesta() throws Exception {
         ChatResponse mockResponse = ChatResponse.conCitas(
                 "La clínica atiende de lunes a viernes.",

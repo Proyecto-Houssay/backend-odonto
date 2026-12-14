@@ -43,6 +43,13 @@ public class ChatbotController {
         return ResponseEntity.ok(response);
     }
 
+    @PostMapping("/ilustraciones/{topic}")
+    public ResponseEntity<Map<String, String>> illustration(@PathVariable String topic) {
+        if (!NoviIllustrations.supports(topic)) return ResponseEntity.badRequest().build();
+        String dataUrl = chatbotService.illustration(topic);
+        return dataUrl == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(Map.of("image", dataUrl));
+    }
+
     /** Consulta el estado del proveedor de IA y las fuentes aprobadas cargadas. */
     @GetMapping("/config")
     public ResponseEntity<Map<String, Object>> getConfig() {

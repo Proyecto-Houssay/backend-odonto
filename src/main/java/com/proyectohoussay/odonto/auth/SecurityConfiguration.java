@@ -87,7 +87,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/mi-cuenta", "/api/mi-cuenta/**").authenticated()
                         .requestMatchers("/api/chatbot/knowledge", "/api/chatbot/knowledge/**")
                         .hasRole(UserRole.ADMINISTRADOR.name())
-                        .requestMatchers(HttpMethod.POST, "/api/chatbot/ask", "/api/chatbot/turnos/reservar")
+                        .requestMatchers(HttpMethod.POST, "/api/chatbot/ask", "/api/chatbot/ilustraciones/*", "/api/chatbot/turnos/reservar")
                         .hasAnyRole(UserRole.PACIENTE.name(), UserRole.ADMINISTRADOR.name(),
                                 UserRole.ODONTOLOGO.name(), UserRole.RECEPCIONISTA.name())
                         .requestMatchers(HttpMethod.GET, "/api/chatbot/doctores", "/api/chatbot/turnos/disponibles")

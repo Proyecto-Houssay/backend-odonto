@@ -28,6 +28,96 @@ import static org.mockito.Mockito.when;
 
 class ChatbotServiceTest {
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Quiero un turno, no puedo respirar", "Tengo el cuello hinchado",
+            "Me cuesta tragar y me duele la muela", "Se me hinchó el ojo", "No para de sangrar"})
+    void prioritizesImmediateHelpBeforeBookingsOrRemoteCalls(String message) {
+        ChatbotAgendaService agenda = mock(ChatbotAgendaService.class);
+        GeminiChatClient gemini = mock(GeminiChatClient.class);
+        ChatbotService service = new ChatbotService(chatClient, vectorStore, agenda, null, gemini);
+        ChatResponse answer = service.procesarMensaje(new ChatRequest(message, null));
+        assertTrue(answer.respuesta().contains("emergencias"));
+        assertTrue(answer.accionesSugeridas().isEmpty());
+        Mockito.verifyNoInteractions(agenda, gemini, vectorStore, chatClient);
+    }
+
+    @Test
+    void blockedImageGenerationIsRateLimitedAndUsesOnlyAnApprovedPrompt() throws Exception {
+        var gemini = mock(GeminiChatClient.class);
+        var images = new NoviIllustrations();
+        when(gemini.generateIllustration(any())).thenThrow(new java.io.IOException());
+        assertNull(images.get("hilo", gemini));
+        assertNull(images.get("hilo", gemini));
+        assertNull(images.get("mi historia privada", gemini));
+        verify(gemini).generateIllustration(Mockito.contains("dental floss"));
+        Mockito.verifyNoMoreInteractions(gemini);
+    }
+
+    @Test
+    void visualTopicsAndHygieneGuidesAreNotConfusedWithNavigationOrScheduling() {
+        var agenda = mock(ChatbotAgendaService.class);
+        var gemini = mock(GeminiChatClient.class);
+        var service = new ChatbotService(chatClient, vectorStore, agenda, null, gemini);
+        Map.of("Muéstrame una imagen del cepillado", "cepillado",
+                "No entiendo cómo usar el hilo dental", "hilo",
+                "Cómo cepillarme con brackets", "ortodoncia",
+                "¿Cómo limpio mi prótesis removible?", "protesis",
+                "¿Cómo solicito una imagen del cepillado?", "cepillado",
+                "¿Cómo solicito un reporte?", "guia_reporte",
+                "¿Qué es una limpieza dental?", "prevencion",
+                "¿Cómo cuido mis encías?", "encias").forEach((question, intent) -> {
+            var answer = service.procesarMensaje(new ChatRequest(question, null));
+            assertEquals(intent, answer.intencion(), question);
+        });
+        Mockito.verifyNoInteractions(agenda, gemini, vectorStore, chatClient);
+    }
+
+    @Test
+    void guidesPatientsWithoutRemoteAdviceOrAccidentalBookings() {
+        var agenda = mock(ChatbotAgendaService.class);
+        var gemini = mock(GeminiChatClient.class);
+        var service = new ChatbotService(chatClient, vectorStore, agenda, null, gemini);
+        Map.of("¿Cómo saco un turno?", "Solicitar nuevo turno",
+                "¿Cómo mando un reporte?", "Nuevo reporte",
+                "Me duele la muela", "alimentos blandos",
+                "¿Cómo cepillarme los dientes?", "45°",
+                "¿Cómo usar hilo dental?", "C",
+                "Me quiero sacar una muela", "odontólogo",
+                "¿Qué dosis de ibuprofeno puedo tomar?", "medicamentos",
+                "Tengo fiebre y la cara hinchada", "hoy").forEach((question, expected) -> {
+            var answer = service.procesarMensaje(new ChatRequest(question, null));
+            assertTrue(answer.respuesta().contains(expected), question);
+            assertFalse(answer.respuesta().contains("mg"));
+        });
+        Mockito.verifyNoInteractions(agenda, gemini, vectorStore, chatClient);
+    }
+
+    @Test
+    void transcribedVoiceStaysOutOfRemoteModelsEvenForUnrecognizedTopics() {
+        var gemini = mock(GeminiChatClient.class);
+        when(gemini.isConfigured()).thenReturn(true);
+        var service = new ChatbotService(chatClient, vectorStore, null, null, gemini);
+        service.procesarMensaje(new ChatRequest("Una pregunta privada", "sesion", true));
+        Mockito.verifyNoInteractions(gemini, vectorStore, chatClient);
+    }
+
+    @Test
+    void noProviderCascadeOrClinicalContextDisclosureAfterLocalAnswer() {
+        var gemini = mock(GeminiChatClient.class);
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.generateReply(any(), any())).thenThrow(new RuntimeException("timeout"));
+        var service = new ChatbotService(chatClient, vectorStore, null, null, gemini);
+        try {
+            SecurityContextHolder.getContext().setAuthentication(jwtAuthentication(10L));
+            service.procesarMensaje(new ChatRequest("Me duele la muela", "sesion"));
+            service.procesarMensaje(new ChatRequest("¿Qué es la fotosíntesis?", "sesion"));
+            verify(gemini).generateReply(any(), Mockito.eq("¿Qué es la fotosíntesis?"));
+            Mockito.verifyNoInteractions(vectorStore, chatClient);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
     private final ChatClient chatClient = mock(ChatClient.class, Mockito.RETURNS_DEEP_STUBS);
     private final VectorStore vectorStore = mock(VectorStore.class);
     private final ChatbotService chatbotService = new ChatbotService(chatClient, vectorStore);

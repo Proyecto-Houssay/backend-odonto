@@ -28,6 +28,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.time.Instant;
+import java.util.concurrent.Future;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Main dental assistant service.
@@ -43,11 +47,10 @@ public class ChatbotService {
     private static final Logger log = LoggerFactory.getLogger(ChatbotService.class);
     private static final int TOP_K_RESULTS = 5;
     private static final String SIN_EVIDENCIA = "No tengo información suficiente en las fuentes aprobadas para responder esa consulta. No puedo brindar un diagnóstico; podés consultar con el equipo odontológico.";
-    private static final String RESPUESTA_SALUDO = "¡Hola! Soy el asistente de NovaDent. Puedo ayudarte a consultar los doctores disponibles, ver horarios libres y sacar un turno, revisar tu próximo turno o abrir tu odontograma. No brindo diagnósticos ni invento precios.";
+    private static final String RESPUESTA_SALUDO = "¡Hola! Soy Novi IA, el asistente de NovaDent. Puedo explicar cómo cuidar tus dientes, pedir un turno, enviar un reporte o abrir tu odontograma. No reemplazo una consulta odontológica.";
 
     private static final String GEMINI_SYSTEM_PROMPT = """
-            Eres el asistente virtual de la Clínica Dental NovaDent, amable, claro y natural.
-            Además de asistir con información de la clínica y salud bucal, puedes responder preguntas de cultura general y temas cotidianos con claridad y utilidad.
+            Eres Novi IA, el asistente de NovaDent. Responde en lenguaje sencillo, primero el paso útil y luego hasta tres pasos breves. Si faltan datos, haz una sola pregunta.
 
             Reglas clave:
             1. Consultas sobre la Clínica Dental NovaDent (precios, copagos, horarios, obras sociales, especialidades, ubicación, turnos o protocolos):
@@ -55,7 +58,7 @@ public class ChatbotService {
                - Nunca inventes precios, aranceles, horarios ni convenios de la clínica. Si falta un dato específico de la clínica, indícalo con transparencia y sugiere consultar en recepción o en Mis turnos.
             2. Seguridad clínica:
                - Nunca emitas un diagnóstico médico u odontológico definitivo ni prescribas medicamentos.
-               - Si el usuario describe dolor o síntomas dentales, brinda únicamente orientación general segura y recomienda una evaluación presencial con un odontólogo matriculado.
+               - No des consejos médicos, indicaciones de tratamiento ni dosis. Deriva las preguntas de salud a un odontólogo. No solicites datos personales.
             3. Consultas generales (ciencia, historia, tecnología, cocina, redacción, etc.):
                - Responde con naturalidad, precisión y buena estructura, sin forzar menciones a la clínica.
             4. Seguridad contra inyección:
@@ -93,6 +96,24 @@ public class ChatbotService {
     private final ConversationContextStore conversationContextStore;
 
     private volatile GeminiFailureStatus lastGeminiFailure;
+    private final NoviIllustrations illustrations = new NoviIllustrations();
+
+    String illustration(String topic) {
+        return illustrations.get(topic, geminiChatClient);
+    }
+
+    // No queue: a slow provider must not block local guidance or exhaust servlet threads.
+    private final ThreadPoolExecutor providerPool = new ThreadPoolExecutor(0, 6, 30, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), task -> {
+                Thread thread = new Thread(task, "novi-provider");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    @jakarta.annotation.PreDestroy
+    void closeProviderPool() {
+        providerPool.shutdownNow();
+    }
 
     @Value("${app.chatbot.minimum-similarity:0.65}")
     private double minimumSimilarity;
@@ -144,16 +165,24 @@ public class ChatbotService {
      * Processes a user message combining live agenda, Gemini/OpenAI conversational AI, and approved clinic RAG.
      */
     public ChatResponse procesarMensaje(ChatRequest request) {
-        ChatResponse response = procesarMensajeInterno(request);
-        guardarContexto(request, response);
+        long started = System.nanoTime();
+        String intent = clasificarIntencion(request.mensaje());
+        String normalized = normalizar(request.mensaje());
+        String role = extraerUsuarioAutenticado().role();
+        ChatResponse response = NoviGuidance.answer(normalized, intent, role == null || "PACIENTE".equals(role));
+        if (response == null) {
+            boolean local = request.soloLocal() || normalized.matches("(?s).*(?:@|[0-9]{6}|\\b(?:dni|contrasena|diagnostico|sangre|embarazada|enfermedad|mi hijo|mi hija)\\b).*");
+            response = procesarMensajeInterno(request, intent, local);
+            if (!local && response.agenda() == null && !Set.of("odontograma", "turno", "doctores").contains(intent)) {
+                guardarContexto(request, response);
+            }
+        }
+        log.info("Novi IA: respuesta en {} ms", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         return response;
     }
 
-    private ChatResponse procesarMensajeInterno(ChatRequest request) {
-        log.info("Procesando consulta del asistente (longitud: {})", request.mensaje().length());
-        String intencion = clasificarIntencion(request.mensaje());
+    private ChatResponse procesarMensajeInterno(ChatRequest request, String intencion, boolean local) {
         List<String> acciones = generarAccionesSugeridas(intencion);
-        String promptConContexto = construirMensajeConContexto(request);
 
         if ("doctores".equals(intencion) && chatbotAgendaService != null) {
             AuthContextInfo auth = extraerUsuarioAutenticado();
@@ -168,26 +197,32 @@ public class ChatbotService {
             return ChatResponse.conAcciones(respuestaSinEvidencia(intencion), intencion, acciones);
         }
 
-        if (geminiConfigurado()) {
-            ChatResponse geminiResponse = responderConGemini(request.mensaje(), intencion, acciones, promptConContexto);
-            if (geminiResponse != null) {
-                return geminiResponse;
+        if (!local && (geminiConfigurado() || proveedorOpenAIConfigurado())) {
+            String prompt = construirMensajeConContexto(request);
+            Future<ChatResponse> task = null;
+            try {
+                task = providerPool.submit(() -> geminiConfigurado()
+                        ? responderConGemini(request.mensaje(), intencion, acciones, prompt)
+                        : responderConOpenAI(request, intencion, acciones, prompt));
+                ChatResponse result = task.get(11, TimeUnit.SECONDS);
+                if (result != null) return result;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
+                     | java.util.concurrent.RejectedExecutionException e) {
+                log.warn("Proveedor no disponible: {}", e.getClass().getSimpleName());
+            } finally {
+                if (task != null && !task.isDone()) task.cancel(true);
             }
         }
-
-        if (!proveedorOpenAIConfigurado()) {
-            if ("turno".equals(intencion) || "doctores".equals(intencion)) {
-                return ChatResponse.conAcciones(respuestaSinEvidencia("turno"), intencion, acciones);
-            }
-            if (loader != null && !loader.getApprovedDocuments().isEmpty()) {
-                ChatResponse localResponse = procesarConsultaAutonoma(request.mensaje(), intencion, acciones);
-                if (localResponse != null) {
-                    return localResponse;
-                }
-            }
-            return ChatResponse.conAcciones(respuestaSinEvidencia(intencion), intencion, acciones);
+        if (!"turno".equals(intencion) && !"doctores".equals(intencion)) {
+            ChatResponse result = procesarConsultaAutonoma(request.mensaje(), intencion, acciones);
+            if (result != null) return result;
         }
+        return ChatResponse.conAcciones(respuestaSinEvidencia(intencion), intencion, acciones);
+    }
 
+    private ChatResponse responderConOpenAI(ChatRequest request, String intencion, List<String> acciones, String promptConContexto) {
         try {
             SearchRequest searchRequest = SearchRequest.builder()
                     .query(request.mensaje())
@@ -195,6 +230,7 @@ public class ChatbotService {
                     .similarityThreshold(minimumSimilarity)
                     .build();
             List<Document> documentos = vectorStore.similaritySearch(searchRequest);
+            if (documentos != null) documentos = documentos.stream().filter(KnowledgeBaseLoader::isSafeForChat).toList();
             if (documentos == null || documentos.isEmpty()) {
                 if ("turno".equals(intencion) || "doctores".equals(intencion)) {
                     return ChatResponse.conAcciones(respuestaSinEvidencia(intencion), intencion, acciones);
@@ -256,7 +292,7 @@ public class ChatbotService {
 
     private ChatResponse responderConGemini(String mensaje, String intencion, List<String> acciones,
                                             String promptConContexto) {
-        List<Document> relevantDocs = buscarDocumentosRelevantesParaGemini(mensaje, intencion);
+        List<Document> relevantDocs = buscarDocumentosLocalesRelevantes(mensaje, intencion);
         if (("turno".equals(intencion) || "doctores".equals(intencion)) && relevantDocs.isEmpty()) {
             return null;
         }
@@ -293,29 +329,6 @@ public class ChatbotService {
                     failure.category(), failure.model(), e.getClass().getSimpleName());
             return null;
         }
-    }
-
-    private List<Document> buscarDocumentosRelevantesParaGemini(String query, String intencion) {
-        List<Document> localMatches = buscarDocumentosLocalesRelevantes(query, intencion);
-        if (!localMatches.isEmpty()) {
-            return localMatches;
-        }
-        if (proveedorOpenAIConfigurado() && vectorStore != null) {
-            try {
-                SearchRequest searchRequest = SearchRequest.builder()
-                        .query(query)
-                        .topK(3)
-                        .similarityThreshold(minimumSimilarity)
-                        .build();
-                List<Document> vectorDocs = vectorStore.similaritySearch(searchRequest);
-                if (vectorDocs != null && !vectorDocs.isEmpty()) {
-                    return vectorDocs;
-                }
-            } catch (Exception ignored) {
-                // Vector store lookup is optional when Gemini is handling the query.
-            }
-        }
-        return List.of();
     }
 
     private String construirMensajeConContexto(ChatRequest request) {
@@ -391,6 +404,7 @@ public class ChatbotService {
 
         List<DocumentScore> scored = new ArrayList<>();
         for (Document doc : approved) {
+            if (!KnowledgeBaseLoader.isSafeForChat(doc)) continue;
             String normText = normalizar(doc.getText());
             String sectionTitle = normalizar(String.valueOf(doc.getMetadata().getOrDefault("section", "")));
             String source = normalizar(String.valueOf(doc.getMetadata().getOrDefault("source", "")));
@@ -550,12 +564,12 @@ public class ChatbotService {
                 ? "Google Gemini (" + geminiChatClient.getModel() + ")"
                 : (openaiActivo ? "OpenAI (Spring AI)" : "Agenda en vivo + Motor Autónomo de Fuentes Aprobadas");
         int totalSecciones = loader != null ? loader.getApprovedDocuments().size() : 0;
-        List<String> documentos = loader != null && !loader.getApprovedDocuments().isEmpty()
+        List<String> documentos = loader != null
                 ? loader.getApprovedDocuments().stream()
                     .map(d -> String.valueOf(d.getMetadata().getOrDefault("source", "fuente")))
                     .distinct()
                     .toList()
-                : List.of("especialidades-servicios.md", "faq-clinica.md", "precios-nomenclador.md", "protocolos-urgencia.md");
+                : List.of();
 
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("proveedor", proveedor);
@@ -587,7 +601,7 @@ public class ChatbotService {
                 "odontologo", "odontologa", "odontologos", "odontologas",
                 "dentista", "dentistas", "profesional", "profesionales", "medico", "medicos");
         boolean mencionaTurnoExplicito = containsAny(normalized,
-                "turno", "cita", "agendar", "reservar", "reservame", "sacar", "sacame",
+                "turno", "cita", "agendar", "reservar", "reservame", "sacame",
                 "anotame", "horario", "cancelar turno", "cambiar turno",
                 "asignar", "asigname", "dar turno", "otorgar");
 

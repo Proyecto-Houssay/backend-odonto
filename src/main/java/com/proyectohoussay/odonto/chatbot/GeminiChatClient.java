@@ -31,6 +31,9 @@ public class GeminiChatClient {
     private final String apiKey;
     private final String model;
 
+    @Value("${NOVI_IMAGE_MODEL:}")
+    private String imageModel;
+
     public GeminiChatClient(ObjectMapper objectMapper,
                             @Value("${GEMINI_API_KEY:}") String apiKey,
                             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model) {
@@ -39,8 +42,8 @@ public class GeminiChatClient {
         this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model.trim();
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(10));
-        requestFactory.setReadTimeout(Duration.ofSeconds(45));
+        requestFactory.setConnectTimeout(Duration.ofSeconds(2));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
@@ -71,21 +74,43 @@ public class GeminiChatClient {
 
         ObjectNode generationConfig = requestBody.putObject("generationConfig");
         generationConfig.put("temperature", 0.4);
+        generationConfig.put("maxOutputTokens", 1024);
 
-        String endpoint = GEMINI_BASE_URL + model + ":generateContent";
-        String responseBody = restClient.post()
-                .uri(URI.create(endpoint))
+        String responseBody = post(model, requestBody);
+        try {
+            return extractText(responseBody);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to parse Gemini response payload.", e);
+        }
+    }
+
+    String generateIllustration(String prompt) throws IOException {
+        if (!isConfigured() || imageModel == null || !imageModel.matches("[a-z0-9.-]+")) return null;
+        ObjectNode body = objectMapper.createObjectNode();
+        body.putArray("contents").addObject().putArray("parts").addObject().put("text", prompt);
+        body.putObject("generationConfig").putArray("responseModalities").add("IMAGE");
+        JsonNode response = objectMapper.readTree(post(imageModel, body));
+        for (JsonNode part : response.path("candidates").path(0).path("content").path("parts")) {
+            JsonNode data = part.path("inlineData");
+            String mime = data.path("mimeType").asText();
+            String encoded = data.path("data").asText();
+            if (("image/png".equals(mime) || "image/jpeg".equals(mime)) && !encoded.isBlank()
+                    && encoded.length() <= 4_000_000 && encoded.matches("[A-Za-z0-9+/=]+")) {
+                return "data:" + mime + ";base64," + encoded;
+            }
+        }
+        return null;
+    }
+
+    private String post(String modelName, ObjectNode requestBody) {
+        return restClient.post()
+                .uri(URI.create(GEMINI_BASE_URL + modelName + ":generateContent"))
                 .header("x-goog-api-key", apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(requestBody)
                 .retrieve()
                 .body(String.class);
 
-        try {
-            return extractText(responseBody);
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to parse Gemini response payload.", e);
-        }
     }
 
     String extractText(String responseBody) throws IOException {

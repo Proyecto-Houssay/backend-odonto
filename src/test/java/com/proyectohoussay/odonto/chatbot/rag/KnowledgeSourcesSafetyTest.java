@@ -5,6 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KnowledgeSourcesSafetyTest {
+    @Test
+    void loadsOnlyAllowedSourcesAndNeverPublishesInternalDoses(@org.junit.jupiter.api.io.TempDir java.nio.file.Path files) {
+        var loader = new KnowledgeBaseLoader(null);
+        org.springframework.test.util.ReflectionTestUtils.setField(loader, "managedDirectory", files.toString());
+        org.springframework.test.util.ReflectionTestUtils.setField(loader, "defaultVersion", "1");
+        org.springframework.test.util.ReflectionTestUtils.setField(loader, "approvedSources", "faq-clinica.md,protocolos-urgencia.md");
+        loader.loadKnowledgeBase();
+        assertFalse(loader.getApprovedDocuments().isEmpty());
+        assertFalse(loader.getApprovedDocuments().stream().anyMatch(doc -> !"faq-clinica.md".equals(doc.getMetadata().get("source"))));
+    }
 
     @Test
     void bundledKnowledgeRequiresExplicitApprovalBeforeIndexing() {
