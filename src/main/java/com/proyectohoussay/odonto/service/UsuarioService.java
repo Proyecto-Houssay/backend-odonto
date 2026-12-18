@@ -1,7 +1,9 @@
 package com.proyectohoussay.odonto.service;
 
 import com.proyectohoussay.odonto.model.Usuario;
+import com.proyectohoussay.odonto.repository.PasswordResetTokenRepository;
 import com.proyectohoussay.odonto.repository.UsuarioRepository;
+import org.springframework.transaction.annotation.Transactional;
 import com.proyectohoussay.odonto.exception.UsuarioDuplicadoException;
 import com.proyectohoussay.odonto.dto.UsuarioUpdateRequest;
 import com.proyectohoussay.odonto.auth.UserRole;
@@ -18,9 +20,15 @@ public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private OdontologoService odontologoService;
+    private PasswordResetTokenRepository passwordResetTokenRepository;
 
     public UsuarioService(UsuarioRepository usuarioRepository) {
         this.usuarioRepository = usuarioRepository;
+    }
+
+    @Autowired(required = false)
+    public void setPasswordResetTokenRepository(PasswordResetTokenRepository passwordResetTokenRepository) {
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
     }
 
     @Autowired(required = false)
@@ -41,7 +49,9 @@ public class UsuarioService {
         return usuarioRepository.findByEmailIgnoreCase(email);
     }
 
+    @Transactional
     public Usuario crearUsuario(Usuario usuario) {
+        usuario.setId(null);
         usuario.setUsername(normalizeRequired(usuario.getUsername(), "El nombre de usuario es obligatorio."));
         usuario.setEmail(normalizeRequired(usuario.getEmail(), "El email es obligatorio."));
         usuario.setRol(normalizeRole(usuario.getRol()));
@@ -116,8 +126,12 @@ public class UsuarioService {
         return value.trim().toLowerCase(Locale.ROOT);
     }
 
+    @Transactional
     public void eliminarUsuario(Long id) {
         Usuario usuario = obtenerUsuario(id);
+        if (passwordResetTokenRepository != null) {
+            passwordResetTokenRepository.deleteAllByUsuario(usuario);
+        }
         usuarioRepository.delete(usuario);
     }
 }

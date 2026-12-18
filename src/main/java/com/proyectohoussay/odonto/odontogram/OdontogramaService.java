@@ -24,7 +24,7 @@ public class OdontogramaService {
         var seen = new HashSet<Integer>();
         var teeth = request.dientes().stream().map(tooth -> {
             int n = tooth.numero();
-            if (n / 10 < 1 || n / 10 > 4 || n % 10 < 1 || n % 10 > 8)
+            if (!esFdiValido(n))
                 throw new IllegalArgumentException("La numeración FDI no es válida");
             if (!seen.add(n)) throw new IllegalArgumentException("No se puede repetir un diente");
             return new OdontogramaDiente(n, OdontogramaCatalogo.buscar(tooth.afeccion()));
@@ -43,5 +43,12 @@ public class OdontogramaService {
         if (pacienteId == null || pacienteId <= 0) throw new IllegalArgumentException("El ID de paciente debe ser positivo");
         if (!patients.existsById(pacienteId)) throw new PacienteNoEncontradoException(pacienteId);
         return repository.resumenes(pacienteId);
+    }
+
+    private static boolean esFdiValido(int n) {
+        int q = n / 10;
+        int u = n % 10;
+        return (q >= 1 && q <= 4 && u >= 1 && u <= 8)
+                || (q >= 5 && q <= 8 && u >= 1 && u <= 5);
     }
 }

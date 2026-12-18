@@ -34,7 +34,13 @@ public class TeletriajeController {
 
     @PostMapping("/solicitudes")
     public ResponseEntity<SolicitudTeletriajeResponse> crearSolicitud(
-            @Valid @RequestBody SolicitudTeletriajeRequest request) {
+            @Valid @RequestBody SolicitudTeletriajeRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        teletriajeService.validarAccesoPaciente(
+                request.pacienteId(),
+                extraerUserId(jwt),
+                extraerRol(jwt),
+                jwt != null ? jwt.getSubject() : null);
         SolicitudTeletriaje guardada = teletriajeService.crearSolicitud(request);
         return ResponseEntity.created(URI.create("/api/teletriaje/solicitudes/" + guardada.getId()))
                 .body(SolicitudTeletriajeResponse.de(guardada));
@@ -48,12 +54,28 @@ public class TeletriajeController {
     }
 
     @GetMapping("/solicitudes/{id}")
-    public SolicitudTeletriajeResponse obtenerSolicitud(@PathVariable Long id) {
-        return SolicitudTeletriajeResponse.de(teletriajeService.obtenerSolicitud(id));
+    public SolicitudTeletriajeResponse obtenerSolicitud(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        SolicitudTeletriaje solicitud = teletriajeService.obtenerSolicitud(id);
+        if ("PACIENTE".equalsIgnoreCase(extraerRol(jwt))) {
+            teletriajeService.validarPropiedadPaciente(
+                    solicitud.getPaciente(),
+                    extraerUserId(jwt),
+                    jwt != null ? jwt.getSubject() : null);
+        }
+        return SolicitudTeletriajeResponse.de(solicitud);
     }
 
     @GetMapping("/solicitudes/paciente/{pacienteId}")
-    public List<SolicitudTeletriajeResponse> listarSolicitudesPorPaciente(@PathVariable Long pacienteId) {
+    public List<SolicitudTeletriajeResponse> listarSolicitudesPorPaciente(
+            @PathVariable Long pacienteId,
+            @AuthenticationPrincipal Jwt jwt) {
+        teletriajeService.validarAccesoPaciente(
+                pacienteId,
+                extraerUserId(jwt),
+                extraerRol(jwt),
+                jwt != null ? jwt.getSubject() : null);
         return teletriajeService.listarSolicitudesPaciente(pacienteId).stream()
                 .map(SolicitudTeletriajeResponse::de)
                 .toList();
@@ -110,7 +132,14 @@ public class TeletriajeController {
     }
 
     @GetMapping("/citas/paciente/{pacienteId}")
-    public List<CitaTeletriajeResponse> listarCitasPorPaciente(@PathVariable Long pacienteId) {
+    public List<CitaTeletriajeResponse> listarCitasPorPaciente(
+            @PathVariable Long pacienteId,
+            @AuthenticationPrincipal Jwt jwt) {
+        teletriajeService.validarAccesoPaciente(
+                pacienteId,
+                extraerUserId(jwt),
+                extraerRol(jwt),
+                jwt != null ? jwt.getSubject() : null);
         return teletriajeService.listarCitasPaciente(pacienteId).stream()
                 .map(CitaTeletriajeResponse::de)
                 .toList();

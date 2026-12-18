@@ -76,7 +76,7 @@ public class PacienteController {
 
     @PutMapping("/{id}/cobertura")
     @Operation(summary = "Actualizar cobertura médica del paciente")
-    public ResponseEntity<?> actualizarCobertura(@PathVariable Long id, @RequestBody CoberturaRequest request) {
+    public ResponseEntity<?> actualizarCobertura(@PathVariable Long id, @Valid @RequestBody CoberturaRequest request) {
         try {
             return ResponseEntity.ok(PacienteCompletoDto.de(
                     pacienteService.actualizarCobertura(
@@ -113,7 +113,7 @@ public class PacienteController {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(exception.getMessage());
     }
 
-    @ExceptionHandler({PacienteDuplicadoException.class, PacienteConDatosVinculadosException.class})
+    @ExceptionHandler({PacienteDuplicadoException.class, PacienteConDatosVinculadosException.class, IllegalStateException.class})
     public ResponseEntity<String> handleConflict(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(exception.getMessage());
     }

@@ -7,11 +7,14 @@ import com.proyectohoussay.odonto.service.OdontologoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/odontologos")
@@ -92,7 +95,7 @@ public class OdontologoController {
 
     @PostMapping("/alta-completa")
     @Operation(summary = "Registrar odontólogo con especialidad nueva/existente y cuenta de usuario opcional")
-    public ResponseEntity<?> crearOdontologoAltaCompleta(@RequestBody OdontologoAltaCompletaRequest request) {
+    public ResponseEntity<?> crearOdontologoAltaCompleta(@Valid @RequestBody OdontologoAltaCompletaRequest request) {
         try {
             Odontologo nuevo = odontologoService.crearOdontologoAltaCompleta(request);
             return ResponseEntity.status(HttpStatus.CREATED).body(nuevo);
@@ -119,5 +122,25 @@ public class OdontologoController {
     public ResponseEntity<Void> eliminarOdontologo(@PathVariable Long id) {
         odontologoService.eliminarOdontologo(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("mensaje", e.getMessage()));
+    }
+
+    @ExceptionHandler({IllegalStateException.class, DataIntegrityViolationException.class})
+    public ResponseEntity<Map<String, String>> handleConflict(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("mensaje", e.getMessage()));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> handleValidation(MethodArgumentNotValidException exception) {
+        String mensaje = exception.getBindingResult().getFieldErrors().stream()
+                .map(error -> error.getDefaultMessage())
+                .filter(msg -> msg != null && !msg.isBlank())
+                .findFirst()
+                .orElse("Los datos del odontólogo no son válidos.");
+        return ResponseEntity.badRequest().body(Map.of("mensaje", mensaje));
     }
 }

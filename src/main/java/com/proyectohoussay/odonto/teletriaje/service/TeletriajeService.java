@@ -56,6 +56,7 @@ public class TeletriajeService {
         this.videoProvider = videoProvider;
     }
 
+    @Transactional
     public SolicitudTeletriaje crearSolicitud(SolicitudTeletriajeRequest request) {
         Paciente paciente = pacienteRepository.findById(request.pacienteId())
                 .orElseThrow(() -> new PacienteNoEncontradoException(request.pacienteId()));
@@ -84,15 +85,18 @@ public class TeletriajeService {
         return reservarTurno(solicitud.getId(), request.reserva(), currentUserId, currentRole);
     }
 
+    @Transactional(readOnly = true)
     public List<SolicitudTeletriaje> obtenerColaPrioridad() {
         return solicitudRepository.obtenerColaPrioridad();
     }
 
+    @Transactional(readOnly = true)
     public SolicitudTeletriaje obtenerSolicitud(Long id) {
         return solicitudRepository.findById(id)
                 .orElseThrow(() -> new SolicitudTeletriajeNoEncontradaException(id));
     }
 
+    @Transactional(readOnly = true)
     public List<SolicitudTeletriaje> listarSolicitudesPaciente(Long pacienteId) {
         return solicitudRepository.findByPacienteId(pacienteId);
     }
@@ -128,12 +132,17 @@ public class TeletriajeService {
                                         Long currentUserId, String currentRole) {
         SolicitudTeletriaje solicitud = obtenerSolicitud(solicitudId);
 
+        if ("PACIENTE".equalsIgnoreCase(currentRole)) {
+            validarPropiedadPaciente(solicitud.getPaciente(), currentUserId, null);
+        }
+
         if (solicitud.getEstado() == EstadoSolicitud.RESERVADA) {
             throw new ConflictoReservaException("La solicitud ya cuenta con un turno reservado previamente.");
         }
 
-        if (request.fecha().isBefore(LocalDate.now())) {
-            throw new IllegalArgumentException("No se permiten turnos en fechas anteriores a la actual.");
+        if (request.fecha().isBefore(LocalDate.now())
+                || (request.fecha().equals(LocalDate.now()) && request.hora().isBefore(java.time.LocalTime.now()))) {
+            throw new IllegalArgumentException("No se permiten turnos en fechas u horarios anteriores al momento actual.");
         }
 
         if (!Boolean.TRUE.equals(request.consentimientoInformado())) {
@@ -142,6 +151,9 @@ public class TeletriajeService {
 
         Odontologo odontologo = odontologoRepository.findById(request.odontologoId())
                 .orElseThrow(() -> new IllegalArgumentException("El odontólogo indicado no existe: " + request.odontologoId()));
+        if (!odontologo.isActivo()) {
+            throw new IllegalStateException("El odontólogo seleccionado no se encuentra activo.");
+        }
 
         // Concurrencia transaccional: lock por slot
         String slotKey = request.odontologoId() + "_" + request.fecha() + "_" + request.hora();
@@ -174,6 +186,9 @@ public class TeletriajeService {
                     true
             );
 
+            // Guardar primero para obtener el id de la cita antes de generar el enlace temporal
+            cita = citaRepository.save(cita);
+
             // Proveedor de video según configuración (TR-49)
             boolean requiereVideo = !Boolean.FALSE.equals(request.requiereVideollamada());
             if (requiereVideo && videoProvider.isEnabled()) {
@@ -202,11 +217,13 @@ public class TeletriajeService {
         }
     }
 
+    @Transactional(readOnly = true)
     public CitaTeletriaje obtenerCita(Long id) {
         return citaRepository.findById(id)
                 .orElseThrow(() -> new CitaTeletriajeNoEncontradaException(id));
     }
 
+    @Transactional(readOnly = true)
     public List<CitaTeletriaje> listarCitasPaciente(Long pacienteId) {
         return citaRepository.findByPacienteId(pacienteId);
     }
@@ -247,28 +264,47 @@ public class TeletriajeService {
         return citaRepository.save(cita);
     }
 
-    private void validarPropiedadPaciente(Paciente paciente, Long usuarioId, String username) {
+    public void validarAccesoPaciente(Long pacienteId, Long usuarioId, String rol, String username) {
+        if (!"PACIENTE".equalsIgnoreCase(rol)) {
+            return;
+        }
+        Paciente paciente = pacienteRepository.findById(pacienteId)
+                .orElseThrow(() -> new PacienteNoEncontradoException(pacienteId));
+        validarPropiedadPaciente(paciente, usuarioId, username);
+    }
+
+    public void validarPropiedadPaciente(Paciente paciente, Long usuarioId, String username) {
         if (paciente == null) {
             throw new AccesoDenegadoTeletriajeException("Acceso no autorizado: cita sin paciente asociado.");
         }
 
-        // Si el usuario autenticado tiene email o username, buscar usuario correspondiente
         if (usuarioId != null) {
             Optional<Usuario> userOpt = usuarioRepository.findById(usuarioId);
             if (userOpt.isPresent()) {
                 Usuario user = userOpt.get();
-                boolean coincideEmail = user.getEmail() != null && user.getEmail().equalsIgnoreCase(paciente.getEmail());
-                boolean coincideUsername = user.getUsername() != null && user.getUsername().equalsIgnoreCase(paciente.getDni());
-                if (!coincideEmail && !coincideUsername) {
+                if (!user.isActivo()) {
+                    throw new AccesoDenegadoTeletriajeException("Acceso denegado: la cuenta se encuentra desactivada.");
+                }
+                if (user.getPaciente() != null && user.getPaciente().getId() != null) {
+                    if (!user.getPaciente().getId().equals(paciente.getId())) {
+                        throw new AccesoDenegadoTeletriajeException("Acceso denegado: el paciente solo puede consultar sus propias citas.");
+                    }
+                    return;
+                }
+                boolean coincideEmail = user.getEmail() != null && paciente.getEmail() != null
+                        && user.getEmail().equalsIgnoreCase(paciente.getEmail());
+                if (!coincideEmail) {
                     throw new AccesoDenegadoTeletriajeException("Acceso denegado: el paciente solo puede consultar sus propias citas.");
                 }
                 return;
             }
         }
 
-        // Si no hay match con el usuario del token
-        if (username != null && !username.equalsIgnoreCase(paciente.getDni()) && !username.equalsIgnoreCase(paciente.getEmail())) {
-            throw new AccesoDenegadoTeletriajeException("Acceso denegado: el paciente solo puede consultar sus propias citas.");
+        if (username != null && !username.isBlank()
+                && paciente.getEmail() != null && username.equalsIgnoreCase(paciente.getEmail())) {
+            return;
         }
+
+        throw new AccesoDenegadoTeletriajeException("Acceso denegado: el paciente solo puede consultar sus propias citas.");
     }
 }

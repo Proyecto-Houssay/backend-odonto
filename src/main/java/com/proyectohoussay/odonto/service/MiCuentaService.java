@@ -60,7 +60,11 @@ public class MiCuentaService {
                 if (userId > 0) {
                     Optional<Usuario> porId = usuarioRepository.findById(userId);
                     if (porId.isPresent()) {
-                        return porId.get();
+                        Usuario u = porId.get();
+                        if (!u.isActivo()) {
+                            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "La cuenta se encuentra desactivada.");
+                        }
+                        return u;
                     }
                 }
             } catch (NumberFormatException ignored) {
@@ -73,7 +77,11 @@ public class MiCuentaService {
             Optional<Usuario> porSubject =
                     usuarioRepository.findByUsernameIgnoreCaseOrEmailIgnoreCase(subject.trim(), subject.trim());
             if (porSubject.isPresent()) {
-                return porSubject.get();
+                Usuario u = porSubject.get();
+                if (!u.isActivo()) {
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "La cuenta se encuentra desactivada.");
+                }
+                return u;
             }
         }
 
@@ -147,6 +155,9 @@ public class MiCuentaService {
         }
 
         Usuario destinatario = resolverDestinatario(request);
+        if ("PACIENTE".equalsIgnoreCase(remitente.getRol()) && "PACIENTE".equalsIgnoreCase(destinatario.getRol())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Los pacientes no pueden enviar mensajes a otros pacientes.");
+        }
         String remitenteNombre = PerfilUsuarioResponse.de(remitente).nombreMostrar();
 
         MensajeUsuario mensaje = new MensajeUsuario(

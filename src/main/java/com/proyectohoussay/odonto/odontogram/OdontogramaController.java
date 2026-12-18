@@ -57,6 +57,9 @@ public class OdontogramaController {
     }
     @GetMapping("/{id}")
     public OdontogramaResponse obtener(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Autenticación requerida.");
+        }
         OdontogramaResponse response = service.obtener(id);
         return UserRole.from(jwt.getClaimAsString("role"))
                 .filter(role -> role == UserRole.ADMINISTRADOR || role == UserRole.ODONTOLOGO)

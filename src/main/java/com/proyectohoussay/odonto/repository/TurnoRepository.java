@@ -38,7 +38,7 @@ public interface TurnoRepository extends JpaRepository<Turno, Long> {
             where t.odontologo.id = :odontologoId
               and t.fecha = :fecha
               and t.hora = :hora
-              and (t.estado is null or upper(t.estado) <> 'CANCELADO')
+              and (t.estado is null or upper(t.estado) not in ('CANCELADO', 'RECHAZADO'))
               and (:turnoExcluidoId is null or t.id <> :turnoExcluidoId)
             """)
     boolean existeTurnoActivoEnHorario(@Param("odontologoId") Long odontologoId,

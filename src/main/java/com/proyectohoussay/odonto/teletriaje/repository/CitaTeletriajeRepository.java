@@ -15,6 +15,8 @@ public interface CitaTeletriajeRepository extends JpaRepository<CitaTeletriaje, 
 
     List<CitaTeletriaje> findByPacienteId(Long pacienteId);
 
+    boolean existsByPacienteId(Long pacienteId);
+
     Optional<CitaTeletriaje> findByTurnoId(Long turnoId);
 
     Optional<CitaTeletriaje> findBySolicitudId(Long solicitudId);

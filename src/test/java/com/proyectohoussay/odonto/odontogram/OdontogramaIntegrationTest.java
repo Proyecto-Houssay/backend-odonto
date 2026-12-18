@@ -190,7 +190,7 @@ class OdontogramaIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "9", "10", "19", "29", "39", "49", "51", "-11", "99"})
+    @ValueSource(strings = {"0", "9", "10", "19", "29", "39", "49", "56", "-11", "99"})
     void rejectsInvalidFdiAtomically(String number) throws Exception {
         Map<String, Object> input = request(); input.put("dientes", List.of(Map.of("numero", Integer.parseInt(number), "afeccion", "caries")));
         assertRejected(input);

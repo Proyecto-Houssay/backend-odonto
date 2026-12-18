@@ -106,17 +106,33 @@ public class AuthService {
             }
         }
 
+        if (usuario.getPaciente() != null) {
+            var pac = usuario.getPaciente();
+            return new UserProfileResponse.PerfilVinculadoDto(
+                    "PACIENTE",
+                    pac.getId(),
+                    null,
+                    null,
+                    null
+            );
+        }
+
         if (pacienteRepository != null) {
-            var pacienteOpt = pacienteRepository.findByEmailIgnoreCase(usuario.getEmail());
-            if (pacienteOpt.isPresent()) {
-                var pac = pacienteOpt.get();
-                return new UserProfileResponse.PerfilVinculadoDto(
-                        "PACIENTE",
-                        pac.getId(),
-                        null,
-                        null,
-                        null
-                );
+            try {
+                var pacienteOpt = pacienteRepository.findByEmailIgnoreCase(usuario.getEmail());
+                if (pacienteOpt.isPresent()) {
+                    var pac = pacienteOpt.get();
+                    return new UserProfileResponse.PerfilVinculadoDto(
+                            "PACIENTE",
+                            pac.getId(),
+                            null,
+                            null,
+                            null
+                    );
+                }
+            } catch (org.springframework.dao.IncorrectResultSizeDataAccessException
+                    | jakarta.persistence.NonUniqueResultException ignored) {
+                // Multiple patients share this email; cannot disambiguate without explicit link
             }
         }
 

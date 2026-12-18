@@ -13,11 +13,18 @@ public interface SolicitudTeletriajeRepository extends JpaRepository<SolicitudTe
 
     List<SolicitudTeletriaje> findByPacienteId(Long pacienteId);
 
+    boolean existsByPacienteId(Long pacienteId);
+
     @Query("""
             select s from SolicitudTeletriaje s
             order by
                 s.derivacionHumana desc,
-                case when s.prioridadValidada is not null then s.prioridadValidada else s.prioridadSugerida end asc,
+                case coalesce(s.prioridadValidada, s.prioridadSugerida)
+                    when 'ROJO' then 1
+                    when 'AMARILLO' then 2
+                    when 'VERDE' then 3
+                    else 4
+                end asc,
                 s.fechaCreacion asc
             """)
     List<SolicitudTeletriaje> obtenerColaPrioridad();

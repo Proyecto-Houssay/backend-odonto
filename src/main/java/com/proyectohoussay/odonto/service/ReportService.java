@@ -58,8 +58,7 @@ public class ReportService {
 
     public List<InventarioItemDto> obtenerReporteInventario() {
         return insumoRepository.findAll().stream()
-                .map(insumo -> new InventarioItemDto(insumo.getId(), insumo.getNombre(), insumo.getCategoria(),
-                        insumo.getCantidadDisponible(), insumo.getUnidadMedida(), insumo.getEstado()))
+                .map(this::aDto)
                 .toList();
     }
 
@@ -216,7 +215,7 @@ public class ReportService {
 
     private InventarioItemDto aDto(Insumo insumo) {
         return new InventarioItemDto(insumo.getId(), insumo.getNombre(), insumo.getCategoria(),
-                insumo.getCantidadDisponible(), insumo.getUnidadMedida(), insumo.getEstado());
+                insumo.getCantidadDisponible(), insumo.getUnidadMedida(), insumo.getStockMinimo(), insumo.getEstado());
     }
 
     private MovimientoInventarioDto aMovimientoDto(MovimientoInventario movimiento) {

@@ -9,6 +9,8 @@ import com.proyectohoussay.odonto.clinicalhistory.HistoriaClinicaRepository;
 import com.proyectohoussay.odonto.repository.TurnoRepository;
 import com.proyectohoussay.odonto.odontogram.OdontogramaRepository;
 import com.proyectohoussay.odonto.repository.UsuarioRepository;
+import com.proyectohoussay.odonto.teletriaje.repository.CitaTeletriajeRepository;
+import com.proyectohoussay.odonto.teletriaje.repository.SolicitudTeletriajeRepository;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -26,6 +28,18 @@ public class PacienteService {
     private final UsuarioRepository usuarioRepository;
     private final ReporteDentalRepository reporteDentalRepository;
     private final ObraSocialRepository obraSocialRepository;
+    private SolicitudTeletriajeRepository solicitudTeletriajeRepository;
+    private CitaTeletriajeRepository citaTeletriajeRepository;
+
+    @Autowired(required = false)
+    public void setSolicitudTeletriajeRepository(SolicitudTeletriajeRepository solicitudTeletriajeRepository) {
+        this.solicitudTeletriajeRepository = solicitudTeletriajeRepository;
+    }
+
+    @Autowired(required = false)
+    public void setCitaTeletriajeRepository(CitaTeletriajeRepository citaTeletriajeRepository) {
+        this.citaTeletriajeRepository = citaTeletriajeRepository;
+    }
 
     public PacienteService(PacienteRepository pacienteRepository,
                            HistoriaClinicaRepository historiaClinicaRepository,
@@ -52,6 +66,7 @@ public class PacienteService {
         this.obraSocialRepository = obraSocialRepository;
     }
 
+    @Transactional
     public Paciente registrarPaciente(Paciente paciente) {
         if (pacienteRepository.existsByDni(paciente.getDni())) {
             throw new PacienteDuplicadoException(DUPLICATE_DNI_MESSAGE);
@@ -120,7 +135,7 @@ public class PacienteService {
         if (cambios.getContactoEmergencia() != null) {
             actual.setContactoEmergencia(cambios.getContactoEmergencia());
         }
-        if (cambios.getAlertasMedicas() != null && !cambios.getAlertasMedicas().isEmpty()) {
+        if (cambios.getAlertasMedicas() != null) {
             actual.setAlertasMedicas(cambios.getAlertasMedicas());
         }
         try {
@@ -182,6 +197,10 @@ public class PacienteService {
                 || odontogramaRepository.existsByPacienteId(id) || usuarioRepository.existsByPacienteId(id)
                 || reporteDentalRepository.existsByPacienteId(id)) {
             throw new PacienteConDatosVinculadosException();
+        }
+        if ((solicitudTeletriajeRepository != null && solicitudTeletriajeRepository.existsByPacienteId(id))
+                || (citaTeletriajeRepository != null && citaTeletriajeRepository.existsByPacienteId(id))) {
+            throw new IllegalStateException("No se puede eliminar el paciente porque tiene registros de teletriaje asociados.");
         }
         pacienteRepository.deleteById(id);
     }

@@ -10,10 +10,12 @@ import com.proyectohoussay.odonto.patient.PacienteRepository;
 import com.proyectohoussay.odonto.repository.OdontologoRepository;
 import com.proyectohoussay.odonto.repository.TurnoRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class TurnoService {
@@ -100,8 +102,9 @@ public class TurnoService {
         return new DisponibilidadAgendaResponse(odontologoId, fecha, List.copyOf(disponibles));
     }
 
+    @Transactional
     public Turno crearTurno(TurnoRequest request) {
-        validarFechaNoPasada(request.fecha());
+        validarFechaYHoraNoPasadas(request.fecha(), request.hora());
         Turno turno = construirTurno(request);
         if (!estaCancelado(turno.getEstado()) && turnoRepository.existeTurnoActivoEnHorario(
                 turno.getOdontologo().getId(), turno.getFecha(), turno.getHora(), null)) {
@@ -110,9 +113,10 @@ public class TurnoService {
         return turnoRepository.save(turno);
     }
 
+    @Transactional
     public Turno actualizarTurno(Long id, TurnoRequest request) {
         Turno turno = obtenerTurno(id);
-        validarFechaNoPasada(request.fecha());
+        validarFechaYHoraNoPasadas(request.fecha(), request.hora());
         Turno details = construirTurno(request);
         if (!estaCancelado(details.getEstado()) && turnoRepository.existeTurnoActivoEnHorario(
                 details.getOdontologo().getId(), details.getFecha(), details.getHora(), id)) {
@@ -127,17 +131,28 @@ public class TurnoService {
         return turnoRepository.save(turno);
     }
 
+    @Transactional
     public void cancelarTurno(Long id) {
         Turno turno = obtenerTurno(id);
         turno.setEstado(ESTADO_CANCELADO);
         turnoRepository.save(turno);
     }
 
+    @Transactional
     public Turno cambiarEstadoTurno(Long id, String nuevoEstado) {
         Turno turno = obtenerTurno(id);
         String estadoNormalizado = (nuevoEstado == null || nuevoEstado.isBlank())
                 ? "PENDIENTE"
                 : nuevoEstado.trim().toUpperCase();
+        if (!Set.of("PENDIENTE", "CONFIRMADO", "COMPLETADO", "CANCELADO", "RECHAZADO", "AUSENTE").contains(estadoNormalizado)) {
+            throw new IllegalArgumentException("Estado de turno inválido: " + estadoNormalizado);
+        }
+        if (estaCancelado(turno.getEstado()) && !estaCancelado(estadoNormalizado)) {
+            if (turnoRepository.existeTurnoActivoEnHorario(
+                    turno.getOdontologo().getId(), turno.getFecha(), turno.getHora(), turno.getId())) {
+                throw new IllegalStateException("No se puede reactivar el turno porque el horario ya fue ocupado.");
+            }
+        }
         turno.setEstado(estadoNormalizado);
         return turnoRepository.save(turno);
     }
@@ -147,15 +162,25 @@ public class TurnoService {
                 .orElseThrow(() -> new IllegalArgumentException("El paciente indicado no existe."));
         Odontologo odontologo = odontologoRepository.findById(request.odontologoId())
                 .orElseThrow(() -> new IllegalArgumentException("El odontólogo indicado no existe."));
+        if (!odontologo.isActivo()) {
+            throw new IllegalStateException("El odontólogo seleccionado no se encuentra activo.");
+        }
         String estado = request.estado() == null || request.estado().isBlank()
                 ? "PENDIENTE"
                 : request.estado();
         return new Turno(request.fecha(), request.hora(), request.motivo(), estado, paciente, odontologo);
     }
 
-    private void validarFechaNoPasada(LocalDate fecha) {
-        if (fecha != null && fecha.isBefore(LocalDate.now())) {
+    private void validarFechaYHoraNoPasadas(LocalDate fecha, LocalTime hora) {
+        if (fecha == null) {
+            return;
+        }
+        LocalDate hoy = LocalDate.now();
+        if (fecha.isBefore(hoy)) {
             throw new IllegalArgumentException("No se permiten turnos en fechas anteriores a la actual.");
+        }
+        if (fecha.equals(hoy) && hora != null && hora.isBefore(LocalTime.now())) {
+            throw new IllegalArgumentException("No se permiten turnos en horarios anteriores al momento actual.");
         }
     }
 

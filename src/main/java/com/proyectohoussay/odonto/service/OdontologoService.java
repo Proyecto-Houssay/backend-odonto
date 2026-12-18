@@ -208,6 +208,7 @@ public class OdontologoService {
         return odontologoRepository.findByMatricula(matricula);
     }
 
+    @Transactional
     public Odontologo crearOdontologo(Odontologo odontologo) {
         validarEspecialidad(odontologo);
         validarMatricula(odontologo.getMatricula());
@@ -270,8 +271,8 @@ public class OdontologoService {
             if (username.isBlank()) {
                 throw new IllegalArgumentException("El nombre de usuario es obligatorio para crear la cuenta de acceso.");
             }
-            if (password.length() < 6) {
-                throw new IllegalArgumentException("La contraseña debe tener al menos 6 caracteres.");
+            if (password.length() < 8) {
+                throw new IllegalArgumentException("La contraseña debe tener al menos 8 caracteres.");
             }
             if (usuarioRepository.existsByUsernameIgnoreCase(username)) {
                 throw new IllegalStateException("Ya existe una cuenta de usuario con el username: " + username);
@@ -298,6 +299,7 @@ public class OdontologoService {
         return odontologoRepository.save(odontologo);
     }
 
+    @Transactional
     public Odontologo actualizarOdontologo(Long id, Odontologo details) {
         Odontologo odontologo = obtenerOdontologo(id);
         validarEspecialidad(details);
@@ -325,6 +327,7 @@ public class OdontologoService {
         return odontologoRepository.save(odontologo);
     }
 
+    @Transactional
     public void eliminarOdontologo(Long id) {
         Odontologo odontologo = obtenerOdontologo(id);
         odontologo.setActivo(false);
@@ -336,6 +339,7 @@ public class OdontologoService {
         return new ArrayList<>(obtenerOdontologo(id).getDisponibilidades());
     }
 
+    @Transactional
     public Odontologo actualizarDisponibilidad(Long id, List<DisponibilidadHoraria> disponibilidad) {
         Odontologo odontologo = obtenerOdontologo(id);
         if (odontologo.getEstadoProfesional() != EstadoProfesional.ACTIVO || !odontologo.isActivo()) {
@@ -346,6 +350,7 @@ public class OdontologoService {
         return odontologoRepository.save(odontologo);
     }
 
+    @Transactional
     public Odontologo actualizarEspecialidades(Long id, List<Long> ids) {
         Odontologo odontologo = obtenerOdontologo(id);
         if (ids == null || ids.isEmpty()) {

@@ -90,16 +90,35 @@ public class DiagnosticoImagenController {
         }
     }
 
+    private void validarRolClinicoLectura(Jwt jwt) {
+        if (jwt == null) {
+            return;
+        }
+        String role = jwt.getClaimAsString("role");
+        if (!"ADMINISTRADOR".equalsIgnoreCase(role) && !"ODONTOLOGO".equalsIgnoreCase(role)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "No tenés permisos para consultar el historial clínico de imágenes."
+            );
+        }
+    }
+
     @Operation(summary = "Obtener historial de análisis de IA por paciente", description = "Recupera la lista cronológica de estudios diagnósticos por IA realizados a un paciente.")
     @GetMapping("/paciente/{pacienteId}")
-    public ResponseEntity<List<DiagnosticoImagen>> obtenerPorPaciente(@PathVariable Long pacienteId) {
+    public ResponseEntity<List<DiagnosticoImagen>> obtenerPorPaciente(
+            @PathVariable Long pacienteId,
+            @AuthenticationPrincipal Jwt jwt) {
+        validarRolClinicoLectura(jwt);
         List<DiagnosticoImagen> historial = diagnosticoImagenService.obtenerHistorialPorPaciente(pacienteId);
         return ResponseEntity.ok(historial);
     }
 
     @Operation(summary = "Obtener detalle de un diagnóstico por imagen por ID", description = "Devuelve el resultado completo y los hallazgos de un estudio específico.")
     @GetMapping("/{id}")
-    public ResponseEntity<DiagnosticoImagen> obtenerPorId(@PathVariable Long id) {
+    public ResponseEntity<DiagnosticoImagen> obtenerPorId(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        validarRolClinicoLectura(jwt);
         DiagnosticoImagen diagnostico = diagnosticoImagenService.obtenerPorId(id);
         return ResponseEntity.ok(diagnostico);
     }

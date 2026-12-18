@@ -49,7 +49,7 @@ public class ReporteDentalService {
     @Transactional
     public ReporteDental crear(Long userId, int pieza, int dolor, String sintomas,
                                String fotoBase64, boolean consentimientoFoto, Long odontologoId) {
-        if (pieza / 10 < 1 || pieza / 10 > 4 || pieza % 10 < 1 || pieza % 10 > 8) {
+        if (!esFdiValido(pieza)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Número FDI de pieza inválido");
         }
         Paciente paciente = cuentas.pacientePropio(userId);
@@ -156,5 +156,12 @@ public class ReporteDentalService {
         }
 
         return reporte;
+    }
+
+    private static boolean esFdiValido(int n) {
+        int q = n / 10;
+        int u = n % 10;
+        return (q >= 1 && q <= 4 && u >= 1 && u <= 8)
+                || (q >= 5 && q <= 8 && u >= 1 && u <= 5);
     }
 }
